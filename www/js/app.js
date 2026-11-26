@@ -6,7 +6,7 @@ import { parseSearchQuery, buildWordQuery, readSearchHelperBuilder, getSearchHel
 import { ENTRY_TAGS, compatibleTagIndex } from './search-origin-grammar.js';
 import { SENSE_TAGS, compatibleSenseIndex, readOpeningTags, splitSenses } from './search-subject-usage.js';
 import { plainMeaning, compactMatches } from './search-match-text.js';
-import { SOURCE_VERSION, SOURCE_TAGS, sourceOwners } from './search-citations.js';
+import { SOURCE_VERSION, SOURCE_TAGS, sourceOwners, POET_VERSION } from './search-citations.js';
 
 // ------------------------------------------------------------------ worker RPC
 
@@ -797,7 +797,7 @@ function confirmSheet(msg, onOk) {
 
 const TAG_GROUPS = [
   ['origin', 'ریشه'], ['kind', 'نوع واژه'], ['subject', 'موضوع'],
-  ['usage', 'کاربرد'], ['source', 'یادکرد'],
+  ['usage', 'کاربرد'], ['source', 'یادکرد'], ['poet', SEARCH_STRINGS.controls.poetCategory],
 ];
 let tagCounts = {};
 let tagCountsRequest;
@@ -809,12 +809,12 @@ function tagChoicesHTML(modes) {
     <div class="selected-filters" id="selected-filters"></div>
     <p class="search-guide">✓ داشتن، × نداشتن؛ برای لغو، دوباره بزنید.</p>
     <div class="tag-browser-toolbar"><label class="field-label" for="tag-filter-query">یافتن برچسب
-      <input class="text-input" id="tag-filter-query" type="search" placeholder="برچسب یا یادکرد…" autocomplete="off" spellcheck="false" />
+      <input class="text-input" id="tag-filter-query" type="search" placeholder="${esc(SEARCH_STRINGS.controls.tagSearch)}" autocomplete="off" spellcheck="false" />
     </label>
     <div class="tag-categories" role="group" aria-label="دسته‌های برچسب">
       ${[['all', 'همه'], ...TAG_GROUPS].map(([group, label]) => `<button type="button" class="tag-category" data-tag-category="${group}" aria-pressed="${group === 'all'}">${label}<span data-category-count="${group}" hidden></span></button>`).join('')}
     </div></div>
-    <p class="tag-count-note">شمار کل واژه‌ها و ترکیب‌ها؛ — یعنی نامشخص.</p>
+    <p class="tag-count-note">شمار کل واژه‌ها و ترکیب‌ها در پرانتز نوشته شده است؛ — یعنی نامشخص.</p>
     <p class="search-guide" id="tag-filter-empty" role="status" hidden>برچسبی پیدا نشد.</p>
     ${TAG_GROUPS.map(([group, label]) => `<fieldset class="tag-filter-group" data-tag-group="${group}">
       <legend>${label}</legend>
@@ -930,6 +930,9 @@ const syntaxHTML = (text) => `<bdi dir="ltr"><code>${esc(text)}</code></bdi>`;
 const SEARCH_NOTATION = Object.fromEntries(Object.entries({
   start: '^', end: '$', prefixExample: '^یاد', delimiter: '/', backslash: '\\',
   wildcardOne: '?', wildcardMany: '*', wildcardExample: 'ک?اب',
+  patternExample: '/^یاد/',
+  headwordField: SEARCH_SCOPES.find(([scope]) => scope === 'headword')[2] + ':',
+  meaningField: SEARCH_SCOPES.find(([scope]) => scope === 'meaning')[2] + ':',
 }).map(([key, text]) => [key, syntaxHTML(text)]));
 const searchGuideHTML = (text) => formatSearchString(esc(text), SEARCH_NOTATION);
 
@@ -1005,7 +1008,7 @@ function openSearchHelp(tab) {
          <section id="search-panel-tags" role="tabpanel" aria-labelledby="search-tab-tags">${tagChoicesHTML(tagMatch)}</section>
          <section id="search-panel-pattern" role="tabpanel" aria-labelledby="search-tab-pattern" hidden>
            <p class="search-guide">${esc(SEARCH_STRINGS.guide.builder)}</p>
-           <p class="search-guide">جای هر شرط را جدا برگزینید؛ مانند <bdi dir="ltr"><code>${esc(SEARCH_STRINGS.guide.scopedExample)}</code></bdi>. شرط‌های معنی می‌توانند در واژه‌های جداگانهٔ همان مدخل یا ترکیب پیدا شوند.</p>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.builderExample)}</p>
            <div class="search-builder-actions"><button class="btn ghost" type="button" id="search-add-group">+ افزودن گروه</button><button class="link-btn" type="button" id="search-clear-rules">${esc(SEARCH_STRINGS.controls.clearRules)}</button></div>
            <div class="search-group-join" id="search-group-join" hidden>
              <label class="field-label" for="search-group-match">رابطهٔ گروه‌ها</label>
@@ -1015,18 +1018,36 @@ function openSearchHelp(tab) {
            <label class="search-case-option"><input type="checkbox" id="search-ignore-case"${flags.includes('i') ? ' checked' : ''}/> حروف بزرگ و کوچک لاتین یکسان باشند</label>
          </section>
          <section id="search-panel-help" role="tabpanel" aria-labelledby="search-tab-help" hidden>
-           <h4>عبارت و الگو</h4>
-           <p class="search-guide">عبارت: <bdi dir="ltr"><code>«یاد»</code></bdi>؛ الگو: <bdi dir="ltr"><code>/^یاد/</code></bdi>. هر دو در واژه‌ها، ترکیب‌ها و معنی‌ها جستجو می‌شوند.</p>
+           <h4>${esc(SEARCH_STRINGS.guide.sections.fields)}</h4>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.fieldIntro)}</p>
+           <ul class="search-guide search-guide-list">${SEARCH_STRINGS.guide.fieldOptions.map(([scope, description]) => `<li><strong>${esc(SEARCH_STRINGS.scopes[scope])}:</strong> ${esc(description)}</li>`).join('')}</ul>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.fieldHint)}</p>
+           <h4>${esc(SEARCH_STRINGS.guide.sections.conditions)}</h4>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.conditionModes)}</p>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.exampleIntro)}</p>
+           <ul class="search-guide search-guide-list">${SEARCH_STRINGS.guide.exampleRules.map((rule) => `<li>${esc(rule)}</li>`).join('')}</ul>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.grouping)}</p>
+           <h4>${esc(SEARCH_STRINGS.guide.sections.words)}</h4>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.textMatches)}</p>
            <p class="search-guide">${esc(SEARCH_STRINGS.guide.completeWords)}</p>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.phrases)}</p>
            <p class="search-guide">${esc(SEARCH_STRINGS.guide.meaningWords)}</p>
+           <h4>${esc(SEARCH_STRINGS.guide.sections.tags)}</h4>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.tagsPlacement)}</p>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.tagActions)}</p>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.tagModes)}</p>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.tagScope)}</p>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.citations)}</p>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.poets)}</p>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.tagCounts)}</p>
+           <details class="search-reference"><summary>${esc(SEARCH_STRINGS.guide.manualTitle)}</summary>
+           <p class="search-guide">${searchGuideHTML(SEARCH_STRINGS.guide.manualPatterns)}</p>
+           <p class="search-guide">${searchGuideHTML(SEARCH_STRINGS.guide.manualHelper)}</p>
+           <p class="search-guide">${searchGuideHTML(SEARCH_STRINGS.guide.manualFields)}</p>
+           <p class="search-guide">${esc(SEARCH_STRINGS.guide.manualExampleIntro)}</p>
+           <p class="search-guide">${syntaxHTML(SEARCH_STRINGS.guide.scopedExample)}</p>
            <p class="search-guide">${searchGuideHTML(SEARCH_STRINGS.guide.meaningPatterns)}</p>
-           <h4>برچسب‌ها و یادکردها</h4>
-           <p class="search-guide">برای هر برچسب، هر واژه یا ترکیب یک بار شمرده می‌شود. شمارها با جستجو یا انتخاب برچسب تغییر نمی‌کنند.</p>
-           <p class="search-guide">در هر دسته، «دست‌کم یکی» کافی است؛ برای الزام همه، «همهٔ انتخاب‌ها» را برگزینید. دسته‌ها با هم ترکیب می‌شوند.</p>
-           <p class="search-guide">ریشه و نوع واژه از آغاز توضیح خوانده می‌شوند. موضوع و کاربرد باید در یک معنی باشند؛ × معنی‌های بدون آن برچسب را می‌یابد. ترکیب‌ها برچسب‌های خودشان را دارند.</p>
-           <p class="search-guide">یادکرد در کل مدخل یا ترکیب جستجو می‌شود؛ هر معنی لزوماً از آن اثر نیست. یادکردهای ترکیب از واژهٔ اصلی جدا هستند.</p>
-           <p class="search-guide">همین نوشته در نوار جستجو قرار می‌گیرد؛ برچسب‌ها جداگانه اعمال می‌شوند.</p>
-           <details class="search-reference"><summary>نشانه‌های الگو</summary>
+           <h4>${esc(SEARCH_STRINGS.guide.symbolsTitle)}</h4>
        <dl>${SEARCH_STRINGS.guide.regexSymbols.map(([symbol, description]) => `<dt>${syntaxHTML(symbol)}</dt><dd>${searchGuideHTML(description)}</dd>`).join('')}</dl>
      </details>
          </section>
@@ -1360,6 +1381,9 @@ async function downloadAll() {
     for (let id = 0; id < meta.sourceCounts.length; id++) files.push(`data/r/${id}.txt`);
     if (meta.sourceSenseRows) files.push('data/source-senses.txt');
     for (const id of new Set(meta.sourceSenseShardKeys.map(([, id]) => id))) files.push(`data/u/${id}.txt`);
+  }
+  if (meta.poetVersion === POET_VERSION) {
+    for (let id = 0; id < meta.poetCounts.length; id++) files.push(`data/p/${id}.txt`);
   }
   for (let i = 0; i < meta.blockStarts.length; i++) files.push(`data/m/${i}.txt`);
   for (let i = 0; i < meta.shards; i++) files.push(`data/t/${i}.txt`);

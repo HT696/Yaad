@@ -11,6 +11,7 @@
 //   sense-meta.txt            gzip JSON: ranges/labels for senses of labelled entries
 //   s/<n>.txt                 gzip sparse token -> sense postings
 //   r/<id>.txt                gzip delta-varint owners per named source
+//   p/<id>.txt                gzip delta-varint owners per quoted poet
 //   source-senses.txt, u/     compound owner scopes/postings not already in s/
 //   t/<n>.txt                 gzip inverted-index shards for full-text (meaning) search
 //
@@ -25,7 +26,7 @@ import { allRows } from './sqlparse.mjs';
 import { tokenize, normalizeCompact } from '../www/js/normalize.js';
 import { TAG_VERSION } from '../www/js/search-origin-grammar.js';
 import { SENSE_VERSION, readOpeningTags, splitSenses } from '../www/js/search-subject-usage.js';
-import { SOURCE_VERSION, SOURCE_TAGS, sourceOwners } from '../www/js/search-citations.js';
+import { SOURCE_VERSION, SOURCE_TAGS, sourceOwners, POET_VERSION, POET_TAGS, poetOwners } from '../www/js/search-citations.js';
 import { writeTokenShards, writeSourceIndex, TAG_COUNTS_VERSION, countTags, indexableMeaning as plain, scopedTokens } from './search-index.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -117,6 +118,7 @@ const blockStarts = [];
 const bodies = new Array(rows.length);
 const records = new Array(rows.length);
 const sourcePostings = SOURCE_TAGS.map(() => []);
+const poetPostings = POET_TAGS.map(() => []);
 let sourceScanMs = 0;
 rows.forEach((r, id) => {
   const word = r.word.replace(/\s+/g, ' ').trim();
@@ -144,6 +146,11 @@ rows.forEach((r, id) => {
     if (owner > 0) citedCompound = true;
     const sourceOwner = owner === 0 ? id : rows.length + owner - 1;
     for (const source of sources) sourcePostings[source].push(sourceOwner);
+  }
+  for (const [owner, poets] of poetOwners(body, senses)) {
+    if (owner < 0) continue;
+    const poetOwner = owner === 0 ? id : rows.length + owner - 1;
+    for (const poet of poets) poetPostings[poet].push(poetOwner);
   }
   sourceScanMs += performance.now() - sourceStart;
   if (citedCompound) sourceCompoundEntries++;
@@ -197,9 +204,12 @@ const entryTagBytes = write('entry-tags.txt', gz(Buffer.from(entryTags.buffer)))
 const phraseTagBytes = write('phrase-tags.txt', gz(Buffer.from(new BigUint64Array(phraseTags).buffer)));
 const sourceWriteStart = performance.now();
 const sourceIndex = writeSourceIndex(sourcePostings, (file, bytes) => write(file, gz(bytes)));
+const poetIndex = writeSourceIndex(poetPostings, (file, bytes) => write(file, gz(bytes)), POET_TAGS, 'p');
 sourcePostings.length = 0;
+poetPostings.length = 0;
 console.log('source index', { bytes: sourceIndex.indexBytes, rawBytes: sourceIndex.rawBytes,
   postings: sourceIndex.postingCount, scanMs: Math.round(sourceScanMs), writeMs: Math.round(performance.now() - sourceWriteStart) });
+console.log('poet index', { bytes: poetIndex.indexBytes, rawBytes: poetIndex.rawBytes, postings: poetIndex.postingCount });
 
 // ---------------------------------------------------------------------------
 // Full-text index. Score per (token, entry) = BM25 term weight × early-position boost,
@@ -307,8 +317,10 @@ const meta = {
   tagCounts,
   tagVersion: TAG_VERSION,
   sourceVersion: SOURCE_VERSION,
+  poetVersion: POET_VERSION,
   compoundScopeVersion: 1,
   sourceCounts: sourceIndex.counts,
+  poetCounts: poetIndex.counts,
   sourceCompoundEntries,
   sourceSenseRows: compoundRows.length,
   sourceSenseShardKeys: compoundIndex.shardKeys,
@@ -328,7 +340,7 @@ const meta = {
 const metaBytes = write('meta.json', Buffer.from(JSON.stringify(meta)));
 
 const totalBytes = packedBytes + wordsBytes + phrasesBytes + ppBytes + entryTagBytes + phraseTagBytes
-  + indexBytes + senseIndex.indexBytes + senseMetaBytes + sourceIndex.indexBytes
+  + indexBytes + senseIndex.indexBytes + senseMetaBytes + sourceIndex.indexBytes + poetIndex.indexBytes
   + compoundIndex.indexBytes + compoundMetaBytes + metaBytes;
 const mb = (n) => (n / 1048576).toFixed(2) + ' MiB';
 console.log({
@@ -340,6 +352,7 @@ console.log({
   phrasesFile: mb(phrasesBytes + ppBytes),
   tags: mb(entryTagBytes + phraseTagBytes),
   sources: mb(sourceIndex.indexBytes),
+  poets: mb(poetIndex.indexBytes),
   compoundScopes: mb(compoundIndex.indexBytes + compoundMetaBytes),
   senses: senseRows.length,
   senseIndex: mb(senseIndex.indexBytes + senseMetaBytes),

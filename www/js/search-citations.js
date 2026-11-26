@@ -1,5 +1,5 @@
 // Citation search filters for named works and notes. IDs are stored on disk; append sources.
-import { normalizeSpaced } from './normalize.js';
+import { normalizeCompact, normalizeSpaced } from './normalize.js';
 import { splitSenses } from './search-subject-usage.js';
 
 export const SOURCE_VERSION = 1;
@@ -150,6 +150,288 @@ for (let id = 0; id < SOURCE_TAGS.length; id++) {
 
 export const hasSourceFilters = (filters = {}) => SOURCE_TAGS.some((tag) => filters[tag.key] === 1 || filters[tag.key] === -1);
 
+export const POET_VERSION = 1;
+// Poet and book IDs occupy separate, stable offline catalogs.
+export const POET_TAGS = [
+  ['ferdowsi', 'فردوسی', 'شاهنامه'],
+  ['nezami', 'نظامی گنجوی', 'نظامی'],
+  ['khaqani', 'خاقانی'],
+  ['saadi', 'سعدی', 'گلستان', 'گلستان سعدی', 'بوستان', 'بوستان سعدی'],
+  ['naser-khosrow', 'ناصرخسرو', 'ناصر خسرو'],
+  ['molavi', 'مولوی', 'مولانا', 'جلال‌الدین محمد بلخی', 'مثنوی', 'مثنوی معنوی'],
+  ['farrokhi', 'فرخی سیستانی', 'فرخی'],
+  ['manuchehri', 'منوچهری'],
+  ['hafez', 'حافظ', 'حافظ شیرازی'],
+  ['suzani', 'سوزنی', 'سوزنی سمرقندی'],
+  ['asadi', 'اسدی طوسی', 'اسدی', 'گرشاسب‌نامه'],
+  ['masud-saad', 'مسعود سعد سلمان', 'مسعودسعد', 'مسعود سعد', 'مسعود'],
+  ['sanai', 'سنایی', 'سنائی'],
+  ['rudaki', 'رودکی'],
+  ['attar', 'عطار', 'عطار نیشابوری'],
+  ['onsori', 'عنصری'],
+  ['anvari', 'انوری'],
+  ['fakhr-asad', 'فخرالدین اسعد گرگانی', 'فخرالدین اسعد', 'فخرالدین گرگانی', 'اسعد گرگانی', 'ویس و رامین', 'ویس ورامین'],
+  ['saeb', 'صائب تبریزی', 'صائب', 'صایب', 'صایب تبریزی', 'میرزا صایب'],
+  ['daqiqi', 'دقیقی'],
+  ['owhadi', 'اوحدی', 'اوحدی مراغه‌ای'],
+  ['abushakur', 'ابوشکور بلخی', 'ابوشکور', 'بوشکور', 'بوشکور بلخی'],
+  ['ebn-yamin', 'ابن یمین'],
+  ['shamsi', 'شمسی', 'شمسی یوسف و زلیخا'],
+  ['monjik', 'منجیک ترمذی', 'منجیک'],
+  ['kasai', 'کسایی مروزی', 'کسایی'],
+  ['amir-khosrow', 'امیرخسرو دهلوی', 'امیرخسرو', 'میرخسرو'],
+  ['nezam-qari', 'نظام قاری'],
+  ['labibi', 'لبیبی'],
+  ['zohuri', 'ظهوری', 'نورالدین ظهوری', 'ظهوری ترشیزی'],
+  ['moezzi', 'امیرمعزی', 'امیر معزی', 'معزی', 'میرمعزی'],
+  ['asjadi', 'عسجدی'],
+  ['jami', 'جامی'],
+  ['salman', 'سلمان ساوجی', 'سلمان', 'جمال الدین سلمان'],
+  ['kamal-esmail', 'کمال‌الدین اسماعیل', 'کمال اسماعیل', 'کمال الدین اسماعیل', 'خلاق المعانی'],
+  ['boshagh', 'بسحاق اطعمه', 'بسحاق', 'ابواسحاق اطعمه'],
+  ['qatran', 'قطران تبریزی', 'قطران'],
+  ['qaani', 'قاآنی', 'قاآنی شیرازی', 'قاانی'],
+  ['tasir', 'محسن تأثیر', 'محسن تاثیر', 'تاثیر'],
+  ['abulfaraj', 'ابوالفرج رونی'],
+  ['toghra', 'طغرا', 'ملاطغرا', 'ملا طغرا'],
+  ['khosravi', 'خسروی', 'خسروی سرخسی'],
+  ['zahir', 'ظهیر فاریابی', 'ظهیرالدین فاریابی', 'ظهیر'],
+  ['taleb', 'طالب آملی', 'طالب آملی', 'طالب'],
+  ['tayyan', 'طیان', 'طیان مرغزی'],
+  ['adib-saber', 'ادیب صابر'],
+  ['khayyam', 'خیام', 'عمر خیام'],
+  ['omareh', 'عماره مروزی', 'عماره'],
+  ['jabali', 'عبدالواسع جبلی'],
+  ['hasan-ghaznavi', 'سیدحسن غزنوی', 'سید حسن غزنوی'],
+  ['mojir', 'مجیر بیلقانی', 'مجیرالدین بیلقانی'],
+  ['vahshi', 'وحشی بافقی', 'وحشی'],
+  ['seyf', 'سیف اسفرنگی', 'سیف اسفرنگ'],
+  ['kalim', 'کلیم', 'ابوطالب کلیم', 'طالب کلیم'],
+  ['azraqi', 'ازرقی'],
+  ['khosravani', 'ابوطاهر خسروانی', 'خسروانی'],
+  ['abu-hanifeh', 'ابوحنیفه اسکافی', 'بوحنیفه اسکافی'],
+  ['shams-fakhri', 'شمس فخری'],
+  ['abulabbas', 'ابوالعباس', 'ابوالعباس عباسی'],
+  ['valeh', 'واله هروی', 'درویش واله هروی', 'واله'],
+  ['shahid', 'شهید بلخی', 'شهید'],
+  ['shaker', 'شاکر بخاری'],
+  ['orfi', 'عرفی شیرازی', 'عرفی'],
+  ['katebi', 'کاتبی', 'کاتبی ترشیزی'],
+  ['aghaji', 'آغاجی'],
+  ['faralavi', 'فرالاوی'],
+  ['jamal', 'جمال‌الدین عبدالرزاق', 'جمال الدین اصفهانی'],
+  ['baqer', 'باقر کاشی'],
+  ['ashraf', 'محمدسعید اشرف', 'محمد سعید اشرف', 'سعید اشرف', 'اشرف'],
+  ['shafi-asar', 'شفیع اثر', 'اثر'],
+  ['mokhles', 'مخلص کاشی'],
+  ['vahid', 'طاهر وحید', 'میرزا طاهر وحید', 'وحید'],
+  ['bahrami', 'بهرامی', 'بهرامی سرخسی'],
+  ['marufi', 'معروفی', 'معروفی بلخی'],
+  ['maktabi', 'مکتبی'],
+  ['nezari', 'نزاری قهستانی', 'نزاری'],
+  ['emadi', 'عمادی شهریاری', 'عمادی'],
+  ['mokhtari', 'عثمان مختاری', 'مختاری غزنوی', 'مختاری'],
+  ['salim', 'محمدقلی سلیم', 'سلیم'],
+  ['lamei', 'لامعی', 'لامعی گرگانی'],
+  ['asir-akhsikati', 'اثیر اخسیکتی', 'اثیرالدین اخسیکتی', 'اخسیکتی'],
+  ['sanjar', 'سنجر کاشی'],
+  ['khaju', 'خواجوی کرمانی', 'خواجو', 'خواجو کرمانی'],
+  ['baba-taher', 'باباطاهر', 'بابا طاهر', 'باباطاهر عریان'],
+  ['bahar', 'ملک‌الشعرا بهار', 'ملک الشعرا بهار', 'بهار'],
+  ['mir-nejat', 'میرنجات'],
+  ['zeynabi', 'زینبی'],
+  ['amaq', 'عمعق بخاری', 'عمعق', 'عمعق بخارایی'],
+  ['khaffaf', 'خفاف'],
+  ['bidel', 'بیدل', 'میرزا بیدل'],
+  ['vatvat', 'رشید وطواط', 'وطواط'],
+  ['zolali', 'زلالی', 'حکیم زلالی'],
+  ['ali-khorasani', 'علی خراسانی'],
+  ['shabestari', 'شبستری'],
+  ['danesh', 'دانش', 'میرزا رضی دانش'],
+  ['vesal', 'وصال'],
+  ['razi', 'رضی‌الدین نیشابوری', 'رضی نیشابوری'],
+  ['obeyd', 'عبید زاکانی'],
+  ['seyfi', 'سیفی'],
+  ['masih', 'مسیح کاشی'],
+  ['salek', 'سالک یزدی'],
+  ['kamal-khojandi', 'کمال خجندی'],
+  ['qari-dahr', 'قریع‌الدهر', 'قریعالدهر'],
+  ['asir-omani', 'اثیر اومانی', 'اثیرالدین اومانی'],
+  ['ghazayeri', 'غضایری', 'غضایری رازی'],
+  ['hakkak', 'حکاک'],
+  ['purya', 'پوریای ولی'],
+  ['shafai', 'شفایی'],
+  ['sharaf', 'شرف شفروه', 'شرف الدین شفروه'],
+  ['iraj', 'ایرج میرزا', 'ایرج'],
+  ['rafi', 'رفیع‌الدین لنبانی', 'رفیع لنبانی'],
+  ['ansari', 'خواجه عبدالله انصاری', 'خواجه عبداﷲ انصاری'],
+  ['sanai-kashani', 'حسین ثنایی'],
+  ['naziri', 'نظیری', 'نظیری نیشابوری'],
+  ['hatef', 'هاتف اصفهانی', 'هاتف'],
+  ['yaghma', 'یغما', 'یغمای جندقی'],
+  ['bahai', 'شیخ بهایی', 'بهایی'],
+  ['bulmasal', 'بوالمثل', 'ابوالمثل'],
+  ['majd', 'مجد همگر'],
+  ['ali', 'نعمت‌خان عالی', 'نعمت خان عالی', 'عالی'],
+  ['hasan-motakallem', 'حسن متکلم'],
+  ['bashshar', 'بشار مرغزی'],
+  ['khojasteh', 'خجسته'],
+  ['fowqi', 'فوقی یزدی', 'ملافوقی یزدی', 'ملا فوقی یزدی'],
+  ['fetrat', 'فطرت'],
+  ['shams-tabasi', 'شمس طبسی'],
+  ['hatefi', 'هاتفی'],
+  ['yusef-aruzi', 'یوسف عروضی'],
+  ['asir', 'اسیر'],
+  ['shani', 'شانی تکلو'],
+  ['ormozdi', 'اورمزدی'],
+  ['najibi', 'نجیبی'],
+  ['ruhi', 'روحی ولوالجی'],
+  ['qasem', 'قاسم مشهدی', 'ملاقاسم مشهدی'],
+  ['asefi', 'آصفی', 'خواجه آصفی'],
+  ['abu-moayyad', 'ابوالمؤید بلخی', 'ابوالموید', 'ابوالموید بلخی'],
+  ['khatiri', 'خطیری'],
+  ['vaez', 'واعظ قزوینی'],
+  ['sheybani', 'شیبانی'],
+  ['ghani', 'غنی', 'طاهر غنی', 'ملاطاهر غنی', 'ملا طاهر غنی'],
+  ['dehkhoda', 'دهخدا'],
+  ['sepahani', 'سپاهانی'],
+  ['bushoyb', 'بوشعیب'],
+  ['parvin', 'پروین اعتصامی'],
+  ['farrokhi-yazdi', 'فرخی یزدی'],
+  ['shahriyar', 'شهریار'],
+  ['nima', 'نیما یوشیج', 'نیما'],
+  ['pur-baha', 'پوربهای جامی'],
+  ['maghrebi', 'مغربی'],
+  ['asiri', 'اسیری لاهیجی', 'اسیر لاهیجی'],
+  ['mofid', 'مفید بلخی', 'ملامفید بلخی'],
+  ['rashidi', 'رشیدی سمرقندی', 'رشیدی'],
+  ['seraj', 'سراج المحققین'],
+  ['baba-faghani', 'بابافغانی', 'بابا فغانی', 'فغانی شیرازی'],
+  ['ali-shatranji', 'علی شطرنجی'],
+  ['zaratosht', 'زراتشت بهرام'],
+  ['qomri', 'سراج‌الدین قمری'],
+  ['hendushah', 'هندوشاه نخجوانی'],
+  ['qodsi', 'قدسی'],
+  ['badr-chachi', 'بدر چاچی'],
+  ['qabul', 'قبول', 'میرزا عبدالغنی قبول'],
+  ['salek-qazvini', 'سالک قزوینی'],
+  ['taher-fazl', 'طاهر فضل'],
+  ['emami', 'امامی هروی'],
+  ['esmail-ima', 'اسماعیل ایما'],
+  ['sheykh-arefin', 'شیخ العارفین'],
+  ['yahya-kashi', 'یحیی کاشی'],
+  ['omidi', 'امیدی'],
+  ['hayati', 'حیاتی گیلانی'],
+  ['badr-jajarmi', 'بدر جاجرمی'],
+  ['manteqi', 'منطقی رازی', 'منطقی'],
+  ['khan-arezu', 'خان آرزو'],
+  ['mir-yahya', 'میر یحیی شیرازی', 'میریحیی شیرازی'],
+  ['mozafari', 'مظفری'],
+  ['khales', 'خالص', 'خان خالص', 'سیدحسین خالص'],
+  ['makki', 'مکی طولانی'],
+  ['ali-qort', 'علی قرط اندکانی', 'علی قرط'],
+  ['showkat', 'شوکت', 'محمداسحاق شوکت'],
+  ['adib-pishavari', 'ادیب پیشاوری'],
+  ['nasira', 'نصیرای بدخشانی', 'ابونصر نصیرای بدخشانی'],
+  ['taqavi', 'سیدنصرالله تقوی', 'حاج سیدنصراﷲ تقوی'],
+  ['homam', 'همام تبریزی'],
+  ['farqadi', 'فرقدی'],
+  ['abul-maali', 'ابوالمعالی رازی'],
+  ['mir-nazmi', 'میرنظمی'],
+  ['tanha', 'تنها'],
+  ['kamali', 'کمالی'],
+  ['nazem', 'ناظم هروی'],
+  ['mohtasham', 'محتشم'],
+  ['bokhari', 'بخاری'],
+  ['mansur', 'منصور شیرازی'],
+  ['raji', 'سراج‌الدین راجی'],
+  ['azari', 'آذری', 'شیخ آذری'],
+  ['najib', 'نجیب جرفادقانی'],
+  ['falaki', 'فلکی شروانی', 'فلکی'],
+  ['ghavvas', 'غواص'],
+  ['naser-ali', 'ناصرعلی'],
+  ['abul-maani', 'ابوالمعانی'],
+  ['abu-solayk', 'ابوسلیک گرگانی'],
+  ['moshfeqi', 'مشفقی', 'مشفقی تاجیکستانی'],
+  ['latifi', 'لطیفی'],
+  ['mir-hasan', 'میرحسن دهلوی'],
+  ['helali', 'هلالی استرآبادی', 'هلالی'],
+  ['firuz', 'فیروز مشرقی'],
+  ['monir', 'منیر'],
+  ['joveyni', 'جوینی'],
+  ['vazeh', 'واضح', 'ارادت‌خان واضح'],
+  ['hedayat', 'هدایت'],
+  ['amid', 'عمید لوبکی'],
+  ['abu-asem', 'ابوعاصم'],
+  ['motanabbi', 'متنبی'],
+  ['jowhari', 'جوهری هروی'],
+  ['nezami-aruzi', 'نظامی عروضی'],
+  ['adib', 'ادیب'],
+  ['zeynati', 'زینتی'],
+  ['eraqi', 'عراقی'],
+  ['zaki', 'زکی ندیم'],
+  ['rayej', 'رایج'],
+  ['amir-hoseyni', 'امیرحسینی سادات'],
+  ['forughi', 'فروغی بسطامی'],
+  ['qevami', 'قوامی رازی'],
+].map(([key, label, ...names], id) => ({ key: `poet-${key}`, label, id, group: 'poet',
+  names: [...new Set([label, ...names].map(normalizeSpaced))] }));
+const poetNames = new Map(POET_TAGS.flatMap((tag) => tag.names.map((name) => [normalizeCompact(name), tag.id])));
+export const hasPoetFilters = (filters = {}) => POET_TAGS.some((tag) => filters[tag.key] === 1 || filters[tag.key] === -1);
+
+function referencePoets(reference) {
+  const label = normalizeSpaced(reference).replace(/^(?:منسوب به|از) +/, '');
+  const exact = poetNames.get(normalizeCompact(label));
+  if (exact !== undefined) return [exact];
+  for (let at = label.lastIndexOf(' '); at > 0; at = label.lastIndexOf(' ', at - 1)) {
+    const poet = poetNames.get(normalizeCompact(label.slice(0, at)));
+    if (poet === undefined) continue;
+    const tail = label.slice(at + 1);
+    if (referenceSources(tail).length || /^(?:از (?:یادداشت|ارمغان)|دیوان|یادداشت|ایضا|الحاقی|بوستان|گلستان|طیبات|بدایع|خواتیم|صاحبیه|غزلیات|هزلیات|ترجیعات|رباعیات|مفردات|مثنوی|کلیات شمس|تحفه ?العراقین|گرشاسب ?نامه|ویس|یوسف|هفت پیکر|خسرو و شیرین|اسرارنامه|منطق الطیر|حدیقه|مخزن الاسرار|لیلی و مجنون|اسکندرنامه|شرفنامه|اقبالنامه)(?= |$)|^(?:\d|[جصچ](?=\d| |$))/.test(tail)) return [poet];
+    if (tail.startsWith('و ')) {
+      const rest = referencePoets(tail.slice(2));
+      if (rest.length) return [poet, ...rest];
+    }
+  }
+  const plain = label.replace(/^(?:خواجه|حکیم|میرزا|ملا) +/, '');
+  return plain !== label ? referencePoets(plain) : [];
+}
+
+// The citation markup identifies quoted work, including prose by a poet. Names
+// mentioned elsewhere in a definition do not create poet tags.
+export function readPoets(body) {
+  const ids = new Set();
+  for (const match of body.matchAll(/\x02([^\x03]{1,300})\x03/g)) {
+    for (const field of match[1].split(/[،,؛;]/)) for (const id of referencePoets(field)) ids.add(id);
+  }
+  return [...ids].sort((a, b) => a - b);
+}
+
+export function poetOwners(body, senses = splitSenses(body)) {
+  return citationOwners(body, senses, readPoets);
+}
+
+export function poetryLines(body) {
+  const lines = body.replace(/\x01/g, '\n\x01').split('\n').filter((line) => line.trim())
+    .map((text) => ({ text, verse: false, citation: /^\x02[^\x03]*\x03[\s.]*$/.test(text) }));
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].citation) continue;
+    const reference = lines[i].text.slice(1, lines[i].text.indexOf('\x03'));
+    if (/[:：]\s*$/.test(reference) || /^(?:\d|ق م$|ه ق$|ه ش$)/.test(normalizeSpaced(reference))) continue;
+    let from = i;
+    while (from > 0) {
+      const line = lines[from - 1];
+      if (line.verse || line.citation || /[\x01-\x04؛]|[:：]\s*$|\.\s+\S|^\s*[(\d۰-۹]/.test(line.text) || line.text.length > 140) break;
+      from--;
+    }
+    // Verse is normally stored as pairs of hemistichs. A dangling introductory
+    // description remains a paragraph, and a lone short prose citation stays prose.
+    if ((i - from) % 2) from++;
+    for (let j = from; j < i; j++) lines[j].verse = true;
+  }
+  return lines;
+}
+
 // Accept explicit references and bibliography suffixes, not arbitrary mentions in
 // prose. The unmodified citation stays in the entry; aliases affect metadata only.
 function referenceSources(reference) {
@@ -185,9 +467,13 @@ export function readSources(body) {
 // Owner 0 is the entry; positive owners are phrase ID + 1. Unindexed compounds
 // retain owner -1 so their citations never become sources of the parent headword.
 export function sourceOwners(body, senses = splitSenses(body)) {
+  return citationOwners(body, senses, readSources);
+}
+
+function citationOwners(body, senses, read) {
   const owners = new Map();
   for (const sense of senses) {
-    const ids = readSources(body.slice(sense.start, sense.end));
+    const ids = read(body.slice(sense.start, sense.end));
     if (!ids.length) continue;
     if (!owners.has(sense.phrase)) owners.set(sense.phrase, new Set());
     for (const id of ids) owners.get(sense.phrase).add(id);
@@ -222,8 +508,8 @@ export function decodeSourceOwners(bytes, ownerCount, expectedCount) {
   return at === bytes.length ? owners : null;
 }
 
-export function planSourceFilters(postings, filters, ownerCount, mode = 'any') {
-  const selected = SOURCE_TAGS.filter((tag) => filters[tag.key] === 1);
+export function planSourceFilters(postings, filters, ownerCount, mode = 'any', catalog = SOURCE_TAGS) {
+  const selected = catalog.filter((tag) => filters[tag.key] === 1);
   const allowed = new Uint8Array(ownerCount).fill(selected.length ? 0 : 1);
   for (const tag of selected) {
     for (const owner of postings.get(tag.id)) {
@@ -234,7 +520,7 @@ export function planSourceFilters(postings, filters, ownerCount, mode = 'any') {
   if (mode === 'all' && selected.length) {
     for (let owner = 0; owner < ownerCount; owner++) allowed[owner] = allowed[owner] === selected.length ? 1 : 0;
   }
-  for (const tag of SOURCE_TAGS) {
+  for (const tag of catalog) {
     if (filters[tag.key] === -1) for (const owner of postings.get(tag.id)) allowed[owner] = 0;
   }
   return allowed;

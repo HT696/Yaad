@@ -4,12 +4,12 @@ import { isDeepStrictEqual } from 'node:util';
 import { BrowserWorker } from './worker-shim.mjs';
 import { parseSearchQuery, buildSearchQuery, buildCombinedQuery, buildTaggedQuery, buildWordQuery, buildScopedQuery, separateSearchFilters, readSearchBuilder, readSearchHelperBuilder, getSearchHelpers, adaptSearchHelperRule, canonicalizeSearchQuery, SEARCH_STRINGS, formatSearchString, isTaggedPattern, escapeRegex, quotedIndexTerms, readHeadwordRegex, readMeaningRegex, SEARCH_FILTER_TAGS } from '../www/js/search-syntax.js';
 import { normalizeCompact, normalizeQuoted, quotedMatch, tokenize, termTester } from '../www/js/normalize.js';
-import { highlightWord, markMatch, markRanges } from '../www/js/render.js';
+import { highlightWord, markMatch, markRanges, renderMeaning } from '../www/js/render.js';
 import { plainMeaning, regexSnippet, literalRange, compactMeaning, compactMatches } from '../www/js/search-match-text.js';
 import { normalizeMeaningPattern, meaningPatternMatcher } from '../www/js/search-meaning-pattern.js';
 import { ENTRY_TAGS, readEntryTags, entryTagText, tagFilterMasks, matchesEntryTags, TAG_VERSION } from '../www/js/search-origin-grammar.js';
 import { SENSE_VERSION, SENSE_TAGS, readOpeningTags, splitSenses, planSenseFilters, senseTagText, normalizeSenseFilters } from '../www/js/search-subject-usage.js';
-import { SOURCE_VERSION, SOURCE_TAGS, readSources, sourceOwners, decodeSourceOwners } from '../www/js/search-citations.js';
+import { SOURCE_VERSION, SOURCE_TAGS, readSources, sourceOwners, decodeSourceOwners, POET_VERSION, POET_TAGS, readPoets, poetOwners } from '../www/js/search-citations.js';
 import { writeTokenShards, writeSourceIndex, TAG_COUNTS_VERSION, countTags, scopedTokens } from './search-index.mjs';
 
 let failed = 0;
@@ -842,6 +842,56 @@ const combinedRegex = (groups, match = 'any', filters = {}, flags = 'u') => {
   check('source notes are recognized separately from printed works', isDeepStrictEqual(readSources('(یادداشت به خط مرحوم دهخدا)'), [id('source-author-notes')]));
 }
 
+// Poet filters use attributed quotations, keeping mentions and book sources separate.
+{
+  const id = (key) => POET_TAGS.find((tag) => tag.key === 'poet-' + key).id;
+  check('poet names in prose or ordinary parentheses are not quotations', readPoets('حافظ و فردوسی از شاعران‌اند. (سعدی)').length === 0);
+  check('similar and explanatory marked names do not create poet tags', readPoets('\x02حافظان\x03 \x02سعدی شاعری است\x03 \x02حافظ از شاعران است\x03').length === 0);
+  check('poet attribution accepts Arabic forms and compact names', isDeepStrictEqual(readPoets('\x02صائب تبريزي (از آنندراج).\x03 \x02مسعودسعد.\x03'), [id('masud-saad'), id('saeb')]));
+  check('secondary sources and page numbers retain the quoted poet', isDeepStrictEqual(readPoets('\x02فردوسی ازانندراج\x03 \x02فردوسی ص۱۲\x03'), [id('ferdowsi')]));
+  check('a poet name beginning with az retains its first letters', isDeepStrictEqual(readPoets('\x02ازرقی\x03 \x02ازرقی (از آنندراج)\x03'), [id('azraqi')]));
+  check('honorifics and secondary editorial notes retain the poet', isDeepStrictEqual(readPoets('\x02خواجه جمال الدین سلمان (از آنندراج)\x03 \x02سوزنی (از یادداشت ایضا)\x03'), [id('suzani'), id('salman')]));
+  check('works and author-work attributions share one poet', isDeepStrictEqual(readPoets('\x02(بوستان).\x03 \x02سعدی (گلستان).\x03 \x02اسدی (گرشاسبنامه).\x03'), [id('saadi'), id('asadi')]));
+  check('prose quotations by a poet retain their attribution', isDeepStrictEqual(readPoets('بنی آدم اعضای یکدیگرند. \x02سعدی (گلستان).\x03'), [id('saadi')]));
+  check('editorial notes and dictionary authors are separate from quoted poets', readPoets('\x02یادداشت به خط مرحوم دهخدا\x03 \x02لغت فرس اسدی\x03').length === 0);
+  check('attributed rather than certain authorship remains searchable', isDeepStrictEqual(readPoets('\x02منسوب به خیام\x03'), [id('khayyam')]));
+  const aliases = new Map();
+  let unambiguous = true;
+  for (const poet of POET_TAGS) for (const name of poet.names) {
+    const key = normalizeCompact(name);
+    if (aliases.has(key) && aliases.get(key) !== poet.id) unambiguous = false;
+    aliases.set(key, poet.id);
+  }
+  check('normalized poet aliases are unambiguous', unambiguous);
+  check('every poet alias identifies its own catalog entry', POET_TAGS.every((tag) => tag.names.every((name) => readPoets('\x02' + name + '\x03').includes(tag.id))));
+  const body = '(اِ) متن\n\x02سعدی\x03\x01معنی دیگر\n\x02حافظ\x03\x04\x05ترکیب\x06 ؛ متن\n\x02فردوسی\x03\x04\x05ترکیب دیگر\x06 ؛ متن\n\x02نظامی\x03';
+  const owners = poetOwners(body, splitSenses(body, new Map([['ترکیب', 0]])));
+  check('main poet tags combine only the entry’s own senses', isDeepStrictEqual([...owners.get(0)], [id('saadi'), id('hafez')]));
+  check('compound quotations belong to the compound alone', isDeepStrictEqual([...owners.get(1)], [id('ferdowsi')]) && !owners.get(0).has(id('ferdowsi')));
+  check('unindexed compounds keep their own poet owner', isDeepStrictEqual([...owners.get(-1)], [id('nezami')]));
+  const encoded = new Map(), postings = POET_TAGS.map(() => []);
+  postings[0] = [130, 0];
+  const written = writeSourceIndex(postings, (name, bytes) => { encoded.set(name, bytes); return bytes.length; }, POET_TAGS, 'p');
+  check('poet owner postings reuse the compact owner codec', isDeepStrictEqual([...decodeSourceOwners(encoded.get('p/0.txt'), 131, 2)], [0, 130]) && written.counts[0] === 2);
+}
+
+// Citation-only prose and introductory descriptions stay outside verse blocks.
+{
+  const cite = '\n\x02حافظ.\x03';
+  const couplet = 'آسایش دو گیتی تفسیر این دو حرف است\nبا دوستان مروت با دشمنان مدارا.';
+  check('a genuine couplet keeps its verse formatting and attribution', renderMeaning(couplet + cite) === '<div class="verse"><p>آسایش دو گیتی تفسیر این دو حرف است</p><p>با دوستان مروت با دشمنان مدارا.</p><cite>حافظ.</cite></div>');
+  const intro = 'آرامش و آسایش.';
+  check('a short description before a couplet stays a paragraph', renderMeaning(intro + '\n' + couplet + cite).startsWith('<p>' + intro + '</p><div class="verse">'));
+  check('standalone prose references stay in normal paragraphs', !renderMeaning('توضیح کوتاه.\n\x02یادداشت مؤلف\x03').includes('class="verse"'));
+  check('Sparta chronology is not mistaken for poetry', !renderMeaning('سلاطین قدیم اسپارت از این قرارند:\n\x02۱) قبل از هرکولیان :\x03\nاسپارتون ۱۸۸۰\n\x02ق . م .\x03').includes('class="verse"'));
+  check('dates and red section headings do not introduce verse blocks', !renderMeaning('اسپارتون ۱۸۸۰\nشاه دوم ۱۸۵۰\n\x02ق . م .\x03\nشرح اول\nشرح دوم\n\x02۱) پیش از میلاد:\x03').includes('class="verse"'));
+  check('prose sentences and bibliographic notes form verse boundaries', renderMeaning('توضیح اول. توضیح دوم.\n(از برهان).\n' + couplet + cite).startsWith('<p>توضیح اول. توضیح دوم.</p><p>(از برهان).</p><div class="verse">'));
+  const longPoem = Array.from({ length: 12 }, (_, i) => 'مصراع ' + i).join('\n');
+  check('longer poems retain every hemistich', (renderMeaning('نمونه:\n' + longPoem + cite).match(/<p>مصراع/g) || []).length === 12);
+  check('consecutive poems keep their separate attributions', (renderMeaning(couplet + cite + '\n' + couplet + '\n\x02سعدی\x03').match(/class="verse"/g) || []).length === 2);
+  check('poetry rendering keeps sense and compound headings outside verses', renderMeaning('\x01معنی\x04\x05ترکیب\x06 ؛\n' + couplet + cite).startsWith('<p class="sense">معنی'));
+}
+
 // Global counts use searchable owners, not repeated senses or citation counts.
 {
   const medicine = SENSE_TAGS.find((tag) => tag.key === 'subject-medicine').id;
@@ -923,7 +973,7 @@ function fixture(options = {}) {
     const names = new Map(phrases.flatMap((word, index) => phraseParents[index] === id ? [[normalizeCompact(word), index]] : []));
     names.set(normalizeCompact(words[id]), -1);
     const senses = splitSenses(body, names);
-    const citedCompound = [...sourceOwners(body, senses)].some(([owner]) => owner > 0);
+    const citedCompound = [...sourceOwners(body, senses), ...poetOwners(body, senses)].some(([owner]) => owner > 0);
     if (citedCompound) sourceCompoundEntries++;
     if (senses.some((sense) => sense.facets.length)) {
       for (const sense of senses) senseRows.push([id, sense.phrase, sense.start, sense.end, sense.facets]);
@@ -955,12 +1005,17 @@ function fixture(options = {}) {
   const sourceSenseFiles = [];
   const sourceSenseIndex = sourceSenseRows.length ? writeTokenShards(scopePostings(sourceSenseRows), (name, data) => { sourceSenseFiles.push([name, data]); return data.length; }, 'u') : { shardKeys: [] };
   const sourcePostings = SOURCE_TAGS.map(() => []);
+  const poetPostings = POET_TAGS.map(() => []);
   bodies.forEach((body, id) => {
     const names = new Map(phrases.flatMap((word, index) => phraseParents[index] === id ? [[normalizeCompact(word), index]] : []));
     names.set(normalizeCompact(words[id]), -1);
     for (const [owner, sources] of sourceOwners(body, splitSenses(body, names))) {
       if (owner < 0) continue;
       for (const source of sources) sourcePostings[source].push(owner === 0 ? id : words.length + owner - 1);
+    }
+    for (const [owner, poets] of poetOwners(body, splitSenses(body, names))) {
+      if (owner < 0) continue;
+      for (const poet of poets) poetPostings[poet].push(owner === 0 ? id : words.length + owner - 1);
     }
   });
   phraseBodies.forEach((body, id) => {
@@ -972,9 +1027,11 @@ function fixture(options = {}) {
   });
   const sourceFiles = [];
   const sourceIndex = writeSourceIndex(sourcePostings, (name, data) => { sourceFiles.push([name, data]); return data.length; });
+  const poetFiles = [];
+  const poetIndex = writeSourceIndex(poetPostings, (name, data) => { poetFiles.push([name, data]); return data.length; }, POET_TAGS, 'p');
   const tagCounts = countTags(bodies.map((body) => readOpeningTags(body).mask), phraseBodies.slice(0, phrases.length).map((body) => readOpeningTags(body).mask), senseRows);
   return new Map([
-    ['meta.json', JSON.stringify({ entries: words.length, phrases: phrases.length, tagCountsVersion: TAG_COUNTS_VERSION, tagCounts, tagVersion: TAG_VERSION, sourceVersion: SOURCE_VERSION, sourceCounts: sourceIndex.counts, sourceCompoundEntries, sourceSenseRows: sourceSenseRows.length, sourceSenseShardKeys: sourceSenseIndex.shardKeys, ...(options.completeCompounds ? { compoundScopeVersion: 1 } : {}), senseVersion: SENSE_VERSION, senseRows: senseRows.length, senseShardKeys: senseIndex.shardKeys, charset, stopwords, blockStarts: bodies.map((_, id) => id), shardKeys, shards: groups.size, build: 'fixture' })],
+    ['meta.json', JSON.stringify({ entries: words.length, phrases: phrases.length, tagCountsVersion: TAG_COUNTS_VERSION, tagCounts, tagVersion: TAG_VERSION, sourceVersion: SOURCE_VERSION, sourceCounts: sourceIndex.counts, poetVersion: POET_VERSION, poetCounts: poetIndex.counts, sourceCompoundEntries, sourceSenseRows: sourceSenseRows.length, sourceSenseShardKeys: sourceSenseIndex.shardKeys, ...(options.completeCompounds ? { compoundScopeVersion: 1 } : {}), senseVersion: SENSE_VERSION, senseRows: senseRows.length, senseShardKeys: senseIndex.shardKeys, charset, stopwords, blockStarts: bodies.map((_, id) => id), shardKeys, shards: groups.size, build: 'fixture' })],
     ['words.txt', words.join('\n')],
     ['phrases.txt', phrases.join('\n')],
     ['phrase-parents.txt', new Uint32Array(phraseParents)],
@@ -983,6 +1040,7 @@ function fixture(options = {}) {
     ['sense-meta.txt', JSON.stringify(senseRows)],
     ...senseFiles,
     ...sourceFiles,
+    ...poetFiles,
     ...sourceSenseFiles,
     ...(sourceSenseRows.length ? [['source-senses.txt', JSON.stringify(sourceSenseRows)]] : []),
     ...bodies.map((body, id) => [`m/${id}.txt`, encode(`\x1f${body}`)]),
@@ -1847,6 +1905,92 @@ await call('init');
     await call('init');
     check('old data requests a rebuild for source filters', await rejects(call('search', { q: '', filters }), /به‌روز کنید/));
     check('old data keeps ordinary indexed meaning search', (await call('meanings', { q: 'token', exclude: [] })).results.length > 0);
+  } finally {
+    globalThis.Worker = realWorker;
+    files.clear();
+    for (const [name, value] of backup) files.set(name, value);
+  }
+}
+
+// Poet selections reuse owner scopes and remain independent of source selections.
+{
+  const backup = new Map(files);
+  const realWorker = globalThis.Worker;
+  const hafez = { 'poet-hafez': 1 };
+  const bodies = [
+    '(ع اِ) token book dowom (برهان)\n\x02حافظ\x03',
+    '(فرانسوی اِ) token book dowom (آنندراج)\n\x02سعدی\x03',
+    '(اِ) token book dowom (برهان) (آنندراج)\n\x02حافظ\x03\x01معنی دوم\n\x02سعدی\x03',
+    '(اِ) token دربارهٔ حافظ و سعدی',
+    '(اِ) rootword\x04\x05ترکیب خاص\x06 ؛ (اِ) token book dowom\n\x02فردوسی\x03',
+    '(اِ) rootword\x04\x05ترکیب طبی\x06 ؛ (اصطلاح طب) token book dowom\n\x02حافظ\x03',
+  ];
+  try {
+    files.clear();
+    for (const [name, value] of fixture({ words: ['واژه الف', 'واژه ب', 'واژه ج', 'واژه د', 'واژه ه', 'واژه و'], bodies,
+      phrases: ['ترکیب خاص', 'ترکیب طبی'], phraseParents: [4, 5], phraseBodies: ['(اِ)', '(اِ)'], completeCompounds: true })) files.set(name, value);
+    const initial = fetched.length;
+    await import('../www/js/search.worker.js?poet-index');
+    await call('init');
+    await call('search', { q: 'واژه' });
+    await call('meanings', { q: 'token', exclude: [] });
+    check('ordinary searches fetch no poet postings', !fetched.slice(initial).some((name) => name.startsWith('p/')));
+    globalThis.Worker = class { constructor() { throw new Error('Poet filters must not start regex workers'); } };
+    const before = fetched.length;
+    const only = await call('search', { q: '', filters: hafez });
+    check('poet-only search finds quoting entries and their own compounds', isDeepStrictEqual(only.head.map((row) => [row.id, !!row.phrase]), [[0, false], [2, false], [5, true]]));
+    check('a poet selection fetches only its own posting file', isDeepStrictEqual(fetched.slice(before), ['p/8.txt']));
+    const counts = (await call('filterCounts')).counts;
+    check('poet totals count each quoting owner once', counts['poet-hafez'] === 3 && counts['poet-saadi'] === 2 && counts['poet-ferdowsi'] === 1);
+    const alternatives = await call('search', { q: '', filters: { ...hafez, 'poet-saadi': 1 } });
+    check('multiple poets default to alternative attributions', isDeepStrictEqual(alternatives.head.map((row) => row.id), [0, 1, 2, 5]));
+    const all = await call('search', { q: '', filters: { ...hafez, 'poet-saadi': 1 }, tagMatch: { poet: 'all' } });
+    check('poet all mode combines the same owner’s quotations across senses', isDeepStrictEqual(all.head.map((row) => row.id), [2]));
+    const sources = await call('search', { q: '', filters: { ...hafez, 'source-anandraj': 1 } });
+    check('source and poet categories apply together', isDeepStrictEqual(sources.head.map((row) => row.id), [2]));
+    const modes = await call('search', { q: '', filters: { ...hafez, 'poet-saadi': 1, 'source-burhan': 1, 'source-anandraj': 1 }, tagMatch: { poet: 'all', source: 'all' } });
+    check('poet and source all modes remain independent', isDeepStrictEqual(modes.head.map((row) => row.id), [2]));
+    const origin = await call('search', { q: 'واژه', filters: { ...hafez, arabic: 1 } });
+    check('poet selection combines with origin filters', isDeepStrictEqual(origin.head.map((row) => row.id), [0]));
+    const start = fetched.length;
+    for (const q of ['token', '"token"', 'token book']) {
+      const result = await call('meanings', { q, filters: hafez, exclude: [] });
+      check('indexed meaning lookup retains poet and compound ownership: ' + q, isDeepStrictEqual(result.results.map((row) => row.id).sort(), [0, 2, 5]));
+    }
+    check('indexed poet filters load no definition blocks', !fetched.slice(start).some((name) => name.startsWith('m/')));
+    const medical = await call('meanings', { q: 'token', filters: { ...hafez, 'subject-medicine': 1 }, exclude: [] });
+    check('poet and subject selection keep the matching compound sense', isDeepStrictEqual(medical.results.map((row) => row.id), [5]));
+    const parent = await call('meanings', { q: 'rootword', filters: hafez, exclude: [] });
+    check('a quoted compound does not label its parent’s meaning', parent.results.length === 0);
+    const phrase = await call('meanings', { q: '"book dowom"', filters: hafez, exclude: [] });
+    check('quoted phrase verification retains poet-selected owner ranges', isDeepStrictEqual(phrase.results.map((row) => row.id).sort(), [0, 2, 5]) && phrase.results.find((row) => row.id === 5).range[0] === bodies[5].indexOf('\x04'));
+    const excluded = await call('meanings', { q: 'token', filters: { 'poet-hafez': -1 }, exclude: [] });
+    check('poet exclusions preserve other quotations and mere name mentions', isDeepStrictEqual(excluded.results.map((row) => row.id).sort(), [1, 3, 4]));
+    const mixed = await call('search', { q: '', filters: { 'poet-saadi': 1, 'poet-hafez': -1 } });
+    check('excluded poets take precedence over included poets', isDeepStrictEqual(mixed.head.map((row) => row.id), [1]));
+    check('poet indexing preserves the original definition', (await call('entry', { id: 5 })).body === bodies[5]);
+    globalThis.Worker = realWorker;
+    const regex = await call('meanings', { q: '/^token$/u', filters: hafez, exclude: [] });
+    check('explicit meaning regex retains poet-selected compound ranges', isDeepStrictEqual(regex.results.map((row) => row.id).sort(), [0, 2, 5]));
+    const scopedQuery = 'sarvǎže:/^ترکیب/u AND cem:/token/u';
+    await call('search', { q: scopedQuery, filters: hafez });
+    const scoped = await call('meanings', { q: scopedQuery, filters: hafez, exclude: [] });
+    check('scoped conditions retain poet filters on compounds', scoped.results.length === 1 && scoped.results[0].id === 5 && scoped.results[0].phrase);
+    const data = files.get('p/8.txt');
+    files.set('p/8.txt', data.slice(0, -1));
+    await import('../www/js/search.worker.js?poet-retry');
+    await call('init');
+    check('corrupt poet data reports a retryable error', await rejects(call('search', { q: '', filters: hafez }), /بددیسیده/));
+    files.set('p/8.txt', data);
+    check('poet data can be retried after a failed load', (await call('search', { q: '', filters: hafez })).head.length === 3);
+    const meta = JSON.parse(files.get('meta.json'));
+    delete meta.poetVersion;
+    files.set('meta.json', JSON.stringify(meta));
+    await import('../www/js/search.worker.js?poet-missing');
+    await call('init');
+    check('old data requests an update when a poet is selected', await rejects(call('search', { q: '', filters: hafez }), /به‌روز کنید/));
+    check('old data keeps ordinary and source-filtered searches', (await call('search', { q: 'واژه' })).head.length === 6 && (await call('search', { q: '', filters: { 'source-burhan': 1 } })).head.length === 2);
+    check('old data leaves poet totals unknown', !Object.hasOwn((await call('filterCounts')).counts, 'poet-hafez'));
   } finally {
     globalThis.Worker = realWorker;
     files.clear();

@@ -4,11 +4,13 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { BrowserWorker } from './worker-shim.mjs';
-import { normalizeQuoted } from '../www/js/normalize.js';
-import { highlightWord } from '../www/js/render.js';
+import { normalizeCompact, normalizeQuoted } from '../www/js/normalize.js';
+import { esc, highlightWord, renderMeaning } from '../www/js/render.js';
 import { plainMeaning, compactMeaning } from '../www/js/search-match-text.js';
 import { readEntryTags, tagFilterMasks, matchesEntryTags } from '../www/js/search-origin-grammar.js';
 import { buildWordQuery } from '../www/js/search-syntax.js';
+import { POET_TAGS, poetOwners } from '../www/js/search-citations.js';
+import { splitSenses } from '../www/js/search-subject-usage.js';
 
 globalThis.Worker = BrowserWorker;
 
@@ -150,6 +152,47 @@ try {
 } catch (error) {
   check('mixed headword and meaning conditions work with generated dictionary data', false);
   console.error(`${error.message}\nRebuild the dictionary with npm run build:data, then rerun npm test.`);
+}
+
+// Poet selection over the generated dictionary must agree with entry attributions.
+{
+  const filters = { 'poet-hafez': 1 };
+  const hafezId = POET_TAGS.find((tag) => tag.key === 'poet-hafez').id;
+  const results = await call('search', { q: 'آسایش', filters });
+  check('real poet filter finds a quoted Hafez couplet', results.head.some((row) => row.w === 'آسایش'));
+  let attributed = true;
+  for (const row of results.head.slice(0, 12)) {
+    const entry = await call('entry', { id: row.id });
+    const names = new Map([[normalizeCompact(row.w), 0]]);
+    const owners = poetOwners(entry.body, splitSenses(entry.body, names));
+    if (!owners.get(row.phrase ? 1 : 0)?.has(hafezId)) attributed = false;
+  }
+  check('real poet results retain their own quoted attribution', attributed);
+  const both = await call('search', { q: 'آسایش', filters: { ...filters, 'poet-saadi': 1 }, tagMatch: { poet: 'all' } });
+  check('real poet all mode finds entries quoting both poets', both.head.some((row) => row.w === 'آسایش'));
+  const meaning = await call('meanings', { q: 'آسایش', filters, exclude: [] });
+  check('real indexed meaning search supports poet filters', meaning.results.length > 0);
+  const sparta = (await call('search', { q: '"اسپارت"' })).head.find((row) => row.w === 'اسپارت');
+  const spartaBody = (await call('entry', { id: sparta.id })).body;
+  check('real Sparta description and chronology stay outside verse blocks', !renderMeaning(spartaBody).includes('class="verse"'));
+  const excluded = await call('search', { q: 'اسپارت', filters });
+  check('a real unattributed description is excluded by poet selection', !excluded.head.some((row) => row.id === sparta.id && !row.phrase));
+}
+
+// Actual prose quotations preceding couplets retain their paragraph boundaries.
+for (const [word, prose, verse] of [
+  ['اعتماد کردن', 'بر دوستی پادشاهان اعتماد نشاید کرد. (گلستان ).', 'ز مهربانی آن ماه می شود معلوم'],
+  ['الوا', 'رسول صلوات اﷲ علیه گفت : خشم ایمان را همچنان تباه کند که الوا انگبین را. (کیمیای سعادت ).', 'چون ز دست دوست خوردی بایدت در خوان جان'],
+  ['اقامت', 'ایام اقامت به اقامت شرایط فضیلت و احسان شامل و ... قیام مینمود.(ترجمه ٔ محاسن اصفهان ).', 'بر در میکده یک ماه اقامت کردم'],
+]) {
+  const result = await call('search', { q: '"' + word + '"' });
+  const row = result.head.find((row) => row.w === word && !row.phrase);
+  const entry = row && await call('entry', { id: row.id });
+  const html = entry ? renderMeaning(entry.body) : '';
+  const boxes = [...html.matchAll(/<div class="verse">[\s\S]*?<\/div>/g)].map((match) => match[0]);
+  const proseHTML = html.replace(/<div class="verse">[\s\S]*?<\/div>/g, '');
+  check('real «' + word + '» meaning stays outside the following poem box',
+    proseHTML.includes(esc(prose)) && boxes.every((box) => !box.includes(esc(prose))) && boxes.some((box) => box.includes(esc(verse))));
 }
 
 // Entry decoding.

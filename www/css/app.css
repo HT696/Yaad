@@ -1546,6 +1546,26 @@ mark {
   margin: 8px 0;
 }
 
+#search-panel-help h4 {
+  margin: 20px 0 8px;
+}
+
+#search-panel-help > h4:first-child {
+  margin-top: 0;
+}
+
+#search-panel-help .search-guide {
+  margin: 8px 0;
+}
+
+.search-guide-list {
+  padding-inline-start: 1.3em;
+}
+
+.search-guide-list li + li {
+  margin-top: 6px;
+}
+
 .search-builder-body .search-builder-actions {
   margin: 12px 0;
 }

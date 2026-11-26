@@ -100,11 +100,11 @@ export function writeTokenShards(postings, write, directory = 't') {
 }
 
 // Source postings are independent of the token and origin/grammar indexes.
-export function writeSourceIndex(postings, write) {
+export function writeSourceIndex(postings, write, catalog = SOURCE_TAGS, directory = 'r') {
   const counts = [];
   let rawBytes = 0;
   let indexBytes = 0;
-  for (const source of SOURCE_TAGS) {
+  for (const source of catalog) {
     const ids = postings[source.id];
     ids.sort((a, b) => a - b);
     const out = [];
@@ -116,7 +116,7 @@ export function writeSourceIndex(postings, write) {
     }
     const bytes = Uint8Array.from(out);
     rawBytes += bytes.length;
-    indexBytes += write(`r/${source.id}.txt`, bytes);
+    indexBytes += write(`${directory}/${source.id}.txt`, bytes);
     counts.push(ids.length);
   }
   return { counts, rawBytes, indexBytes, postingCount: counts.reduce((sum, count) => sum + count, 0) };

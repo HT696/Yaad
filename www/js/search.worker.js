@@ -10,7 +10,7 @@ import { parseSearchQuery, isTaggedPattern, quotedIndexTerms, readHeadwordRegex,
 import { compatibleTagIndex, tagFilterMasks, matchesEntryTags } from './search-origin-grammar.js';
 import { plainMeaning, regexSnippet, compactMatches } from './search-match-text.js';
 import { compatibleSenseIndex, SENSE_TAGS, normalizeSenseFilters, hasSenseFilters, planSenseFilters } from './search-subject-usage.js';
-import { SOURCE_VERSION, SOURCE_TAGS, hasSourceFilters, decodeSourceOwners, planSourceFilters } from './search-citations.js';
+import { SOURCE_VERSION, SOURCE_TAGS, POET_VERSION, POET_TAGS, hasSourceFilters, hasPoetFilters, decodeSourceOwners, planSourceFilters } from './search-citations.js';
 
 const DATA = new URL('../data/', import.meta.url);
 const HEAD_LIMIT = 400; // max headword results per query
@@ -29,8 +29,12 @@ let senseData;
 let compoundData;
 let compoundScopeRows;
 let compoundFacetPlan;
-const sourceData = new Map();
-let sourcePlan;
+const referenceIndexes = {
+  source: { catalog: SOURCE_TAGS, version: SOURCE_VERSION, directory: 'r', data: new Map(),
+    outdated: 'برای جستجوی یادکردها، واژه‌نامه را به‌روز کنید.', malformed: 'داده‌های یادکردها بددیسیده است؛ دوباره تلاش کنید.' },
+  poet: { catalog: POET_TAGS, version: POET_VERSION, directory: 'p', data: new Map(),
+    outdated: SEARCH_STRINGS.errors.poetIndex, malformed: SEARCH_STRINGS.errors.poetData },
+};
 const blockCache = new Map();
 const shardCache = new Map();
 
@@ -153,26 +157,27 @@ async function loadSenses() {
   catch (error) { senseData = null; throw error; }
 }
 
-async function loadSourcePlan(filters, mode) {
-  const selected = SOURCE_TAGS.filter((tag) => filters[tag.key] === 1 || filters[tag.key] === -1);
-  if (meta.sourceVersion !== SOURCE_VERSION || !Array.isArray(meta.sourceCounts)
-    || selected.some((tag) => !Number.isInteger(meta.sourceCounts[tag.id]) || meta.sourceCounts[tag.id] < 0)) {
-    throw new Error('برای جستجوی یادکردها، واژه‌نامه را به‌روز کنید.');
+async function loadReferencePlan(group, filters, mode) {
+  const index = referenceIndexes[group], counts = meta[`${group}Counts`];
+  const selected = index.catalog.filter((tag) => filters[tag.key] === 1 || filters[tag.key] === -1);
+  if (meta[`${group}Version`] !== index.version || !Array.isArray(counts)
+    || selected.some((tag) => !Number.isInteger(counts[tag.id]) || counts[tag.id] < 0)) {
+    throw new Error(index.outdated);
   }
   const key = JSON.stringify([mode || 'any', selected.map((tag) => [tag.id, filters[tag.key]])]);
-  if (sourcePlan?.key === key) return sourcePlan.promise;
-  const promise = Promise.all(selected.map(async (source) => {
-    if (!sourceData.has(source.id)) sourceData.set(source.id, fetchBin(`r/${source.id}.txt`).then((bytes) => {
-      const owners = decodeSourceOwners(bytes, meta.entries + meta.phrases, meta.sourceCounts[source.id]);
-      if (!owners) throw new Error('داده‌های یادکردها بددیسیده است؛ دوباره تلاش کنید.');
+  if (index.plan?.key === key) return index.plan.promise;
+  const promise = Promise.all(selected.map(async (tag) => {
+    if (!index.data.has(tag.id)) index.data.set(tag.id, fetchBin(`${index.directory}/${tag.id}.txt`).then((bytes) => {
+      const owners = decodeSourceOwners(bytes, meta.entries + meta.phrases, counts[tag.id]);
+      if (!owners) throw new Error(index.malformed);
       return owners;
     }));
-    try { return [source.id, await sourceData.get(source.id)]; }
-    catch (error) { sourceData.delete(source.id); throw error; }
-  })).then((entries) => planSourceFilters(new Map(entries), filters, meta.entries + meta.phrases, mode));
-  sourcePlan = { key, promise };
+    try { return [tag.id, await index.data.get(tag.id)]; }
+    catch (error) { index.data.delete(tag.id); throw error; }
+  })).then((entries) => planSourceFilters(new Map(entries), filters, meta.entries + meta.phrases, mode, index.catalog));
+  index.plan = { key, promise };
   try { return await promise; }
-  catch (error) { if (sourcePlan?.promise === promise) sourcePlan = null; throw error; }
+  catch (error) { if (index.plan?.promise === promise) index.plan = null; throw error; }
 }
 
 async function loadCompoundSenses() {
@@ -194,7 +199,11 @@ async function filterContext(filters, modes = {}, metadata = false, meanings = f
   modes = modes || {};
   const masks = tagFilterMasks(filters, modes);
   const tags = masks.include || masks.exclude ? await loadTags(masks) : null;
-  const sources = hasSourceFilters(filters) ? await loadSourcePlan(filters, modes.source) : null;
+  const [books, poets] = await Promise.all([
+    hasSourceFilters(filters) ? loadReferencePlan('source', filters, modes.source) : null,
+    hasPoetFilters(filters) ? loadReferencePlan('poet', filters, modes.poet) : null,
+  ]);
+  const sources = books && poets ? books.map((allowed, id) => allowed & poets[id]) : books || poets;
   const baseRows = hasSenseFilters(filters) || metadata || scoped || meanings && sources && (meta.compoundScopeVersion === 1 || meta.sourceCompoundEntries) ? await loadSenses() : null;
   const extraRows = meanings && (sources || scoped) && baseRows ? await loadCompoundSenses() : [];
   if (extraRows.length && !compoundScopeRows) compoundScopeRows = [...baseRows, ...extraRows];
@@ -1344,10 +1353,11 @@ const handlers = {
         delete counts[tag.key];
       }
     }
-    if (meta.sourceVersion === SOURCE_VERSION) {
-      for (const source of SOURCE_TAGS) {
-        const count = meta.sourceCounts?.[source.id];
-        if (valid(count)) counts[source.key] = count;
+    for (const [group, index] of Object.entries(referenceIndexes)) {
+      if (meta[`${group}Version`] !== index.version) continue;
+      for (const tag of index.catalog) {
+        const count = meta[`${group}Counts`]?.[tag.id];
+        if (valid(count)) counts[tag.key] = count;
       }
     }
     return { counts, total };

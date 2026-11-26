@@ -3,6 +3,7 @@
 //   \x05..\x06 highlighted phrase, \x0e..\x0f inline pronunciation
 import { normalizeCompact, termTester } from './normalize.js';
 import { literalRange, mergeMatches, compactMeaning } from './search-match-text.js';
+import { poetryLines } from './search-citations.js';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 export const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ESC[c]);
@@ -88,31 +89,19 @@ const inline = (s) =>
     .replace(/\x0e([^\x0f]*)\x0f?/g, '<span class="pron">[$1]</span>')
     .replace(/\x04/g, '<span class="sub">♦</span>');
 
-const isCiteLine = (l) => /^\x02[^\x03]*\x03[\s.]*$/.test(l);
-
 export function renderMeaning(body) {
-  const lines = body.replace(/\x01/g, '\n\x01').split('\n').filter((l) => l.trim());
-  // Lines directly above a citation-only line are verses (Dehkhoda quotes poetry that way).
-  const verse = new Array(lines.length).fill(false);
-  for (let i = 0; i < lines.length; i++) {
-    if (!isCiteLine(lines[i])) continue;
-    for (let j = i - 1, n = 0; j >= 0 && n < 8; j--, n++) {
-      const l = lines[j];
-      if (verse[j] || isCiteLine(l) || l.startsWith('\x01') || l.includes('\x04') || /[:：]\s*$/.test(l) || l.length > 140) break;
-      verse[j] = true;
-    }
-  }
+  const lines = poetryLines(body);
   let html = '';
   for (let i = 0; i < lines.length; i++) {
-    if (verse[i]) {
+    if (lines[i].verse) {
       html += '<div class="verse">';
-      while (i < lines.length && verse[i]) html += `<p>${inline(lines[i++])}</p>`;
-      if (i < lines.length && isCiteLine(lines[i])) html += inline(lines[i]);
+      while (i < lines.length && lines[i].verse) html += `<p>${inline(lines[i++].text)}</p>`;
+      if (i < lines.length && lines[i].citation) html += inline(lines[i].text);
       else i--;
       html += '</div>';
       continue;
     }
-    const l = lines[i];
+    const l = lines[i].text;
     if (l.startsWith('\x01')) html += `<p class="sense">${inline(l.slice(1))}</p>`;
     else html += `<p>${inline(l)}</p>`;
   }
